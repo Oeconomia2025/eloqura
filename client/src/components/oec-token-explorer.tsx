@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
-import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink } from "lucide-react";
 import {
   LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatUsdCompact } from "@/lib/format-stats";
+import { ELOQURA_CONTRACTS } from "@/lib/contracts";
 import { RANGES, usePairHistory, type RangeKey } from "@/hooks/use-pair-history";
 import { useTokensHolders, type HoldersResponse } from "@/hooks/use-token-holders";
 
@@ -289,7 +290,75 @@ function TokenDetail({ token, price, holders, holdersLoading, pools, tokenInfo, 
           )}
         </Card>
       </div>
+
+      <ContractAddresses token={token} pools={sortedPools} />
     </div>
+  );
+}
+
+// Protocol contracts that work directly with a token (Sepolia), shown on its page
+const RELATED_CONTRACTS: Record<string, { label: string; address: string }[]> = {
+  OEC: [
+    { label: "OEC Staking (MultiPoolStakingV2)", address: "0xd12664c1f09fa1561b5f952259d1eb5555af3265" },
+    { label: "Achievement Rewards", address: "0xbb0805254d328d1a542efb197b3a922c3fd97063" },
+  ],
+  ALUD: [
+    { label: "Alluria TroveManager", address: "0x90CCA7d8B6cAb91d53e384E3c0cD3Ba34b7B8Cc2" },
+    { label: "Alluria Stability Pool", address: "0xB61a71C78e10C0C92e2dFF457C9F87dC71260c43" },
+  ],
+};
+
+function CopyButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+  return (
+    <button type="button" onClick={copy} title="Copy address" aria-label="Copy address"
+      className="p-1 rounded text-gray-500 hover:text-white hover:bg-white/5 shrink-0">
+      {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
+    </button>
+  );
+}
+
+function AddressRow({ label, address }: { label: string; address: string }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-4 gap-y-0.5 py-2 border-b border-white/5 last:border-0">
+      <span className="text-sm text-gray-300 shrink-0">{label}</span>
+      <span className="flex items-center gap-1 min-w-0">
+        <span className="font-mono text-xs text-gray-400 break-all">{address}</span>
+        <CopyButton value={address} />
+        <a href={`https://sepolia.etherscan.io/address/${address}`} target="_blank" rel="noopener noreferrer"
+          title="View on Etherscan" className="p-1 rounded text-gray-500 hover:text-white hover:bg-white/5 shrink-0">
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </span>
+    </div>
+  );
+}
+
+function ContractAddresses({ token, pools }: { token: ExplorerToken; pools: ExplorerPool[] }) {
+  const eloqura = ELOQURA_CONTRACTS.sepolia;
+  return (
+    <Card className="crypto-card border p-4">
+      <h4 className="text-white font-semibold">Contract Addresses</h4>
+      <p className="text-xs text-gray-500 mb-2">Sepolia testnet. Copy an address or open it on Etherscan.</p>
+      <AddressRow label={`${token.symbol} token`} address={token.address} />
+      {pools.map((p) => (
+        <AddressRow key={p.pairAddress} label={`${p.tokenA.symbol}/${p.tokenB.symbol} pool`} address={p.pairAddress} />
+      ))}
+      {(RELATED_CONTRACTS[token.symbol] ?? []).map((c) => (
+        <AddressRow key={c.address} label={c.label} address={c.address} />
+      ))}
+      <AddressRow label="Eloqura Router" address={eloqura.Router} />
+      <AddressRow label="Eloqura Factory" address={eloqura.Factory} />
+    </Card>
   );
 }
 
