@@ -210,7 +210,7 @@ const TOPICS: Topic[] = [
     action: { label: "Open OEC Tokens", path: "/liquidity?view=oec" },
     body: (
       <>
-        <P>The <B>OEC Tokens</B> tab lists Oeconomia's own tokens with live on-chain data. Click a token to open its details:</P>
+        <P>The <B>OEC Tokens</B> tab lists Oeconomia's own tokens with live on-chain data. Click a token to open its own page (use <B>Back to OEC Tokens</B> to return):</P>
         <UL items={[
           <><B>Price and market cap</B>, priced from Eloqura pools.</>,
           <><B>Holders</B>: every wallet currently holding the token. New wallets appear within about 2 minutes of receiving tokens.</>,

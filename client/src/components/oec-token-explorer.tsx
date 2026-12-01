@@ -1,6 +1,6 @@
-import { Fragment, useState } from "react";
+import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
 import {
   LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
@@ -12,8 +12,9 @@ import { useTokensHolders, type HoldersResponse } from "@/hooks/use-token-holder
 
 /**
  * OEC Tokens view: Oeconomia's own tokens with real on-chain data.
- * Click a token to expand its detail in place: stats, price chart from its deepest
- * Eloqura pool, holder distribution, top holders and the pools that trade it.
+ * Click a token to open its detail page (/liquidity?view=oec&oec=SYMBOL): stats, price chart
+ * from its deepest Eloqura pool, holder distribution, top holders and the pools that trade it.
+ * The URL drives the view, so detail pages are shareable and the browser back button works.
  */
 
 export interface ExplorerToken {
@@ -56,9 +57,62 @@ const amount = (v: number) =>
 const pct = (v: number) => (v === 0 ? "0%" : v < 0.01 ? "<0.01%" : `${v.toFixed(2)}%`);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+const PARAM = "oec";
+const readParam = () => new URLSearchParams(window.location.search).get(PARAM);
+
+function writeParam(symbol: string | null, mode: "push" | "replace") {
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", "oec");
+  if (symbol) url.searchParams.set(PARAM, symbol);
+  else url.searchParams.delete(PARAM);
+  window.history[mode === "push" ? "pushState" : "replaceState"](null, "", url.toString());
+}
+
 export function OecTokenExplorer({ tokens, pools, priceUsd, tokenInfo, onOpenPool, search }: Props) {
-  const [open, setOpen] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(readParam);
   const holders = useTokensHolders(tokens.map((t) => t.address));
+
+  // Browser back/forward moves between the list and a token page
+  useEffect(() => {
+    const onPop = () => setSelected(readParam());
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      // Leaving the OEC Tokens tab: drop the token from the URL so returning shows the list
+      if (readParam()) writeParam(null, "replace");
+    };
+  }, []);
+
+  const openToken = (symbol: string) => {
+    writeParam(symbol, "push");
+    setSelected(symbol);
+    window.scrollTo(0, 0);
+  };
+  const backToList = () => {
+    writeParam(null, "push");
+    setSelected(null);
+    window.scrollTo(0, 0);
+  };
+
+  const idx = selected ? tokens.findIndex((t) => t.symbol.toLowerCase() === selected.toLowerCase()) : -1;
+  if (idx >= 0) {
+    const t = tokens[idx];
+    const q = holders[idx];
+    return (
+      <TokenPage
+        token={t}
+        price={priceUsd(t)}
+        holders={q.data}
+        holdersLoading={q.isLoading}
+        pools={pools.filter((p) => same(p.token0Address, t.address) || same(p.token1Address, t.address))}
+        tokenInfo={tokenInfo}
+        priceUsd={priceUsd}
+        onOpenPool={onOpenPool}
+        onBack={backToList}
+      />
+    );
+  }
+
   const term = search.trim().toLowerCase();
   const visible = tokens
     .map((t, i) => ({ t, q: holders[i] }))
@@ -89,55 +143,37 @@ export function OecTokenExplorer({ tokens, pools, priceUsd, tokenInfo, onOpenPoo
               <tr><td colSpan={6} className="py-8 text-center text-gray-400">No tokens match your search</td></tr>
             )}
             {visible.map(({ t, q }) => {
-              const isOpen = open === t.address;
               const price = priceUsd(t);
               const data = q.data;
               return (
-                <Fragment key={t.address}>
-                  <tr
-                    className={`border-b border-crypto-border/50 cursor-pointer transition-colors ${isOpen ? "bg-[var(--crypto-dark)]" : "hover:bg-[var(--crypto-dark)]"}`}
-                    onClick={() => setOpen(isOpen ? null : t.address)}
-                  >
-                    <td className="py-3 px-3 sm:px-6">
-                      <div className="flex items-center gap-3">
-                        <img src={t.logo} alt={t.symbol} className="w-8 h-8 rounded-full" />
-                        <div>
-                          <div className="text-white font-medium">{t.symbol}</div>
-                          <div className="text-xs text-gray-400">{t.name}</div>
-                        </div>
+                <tr
+                  key={t.address}
+                  className="border-b border-crypto-border/50 cursor-pointer transition-colors hover:bg-[var(--crypto-dark)]"
+                  onClick={() => openToken(t.symbol)}
+                >
+                  <td className="py-3 px-3 sm:px-6">
+                    <div className="flex items-center gap-3">
+                      <img src={t.logo} alt={t.symbol} className="w-8 h-8 rounded-full" />
+                      <div>
+                        <div className="text-white font-medium">{t.symbol}</div>
+                        <div className="text-xs text-gray-400">{t.name}</div>
                       </div>
-                    </td>
-                    <td className="py-3 px-3 sm:px-6 font-mono">{price > 0 ? formatUsdCompact(price) : "-"}</td>
-                    <td className="py-3 px-3 sm:px-6 font-mono">
-                      {q.isLoading ? "..." : data ? data.holderCount.toLocaleString() : "-"}
-                    </td>
-                    <td className="py-3 px-3 sm:px-6 font-mono hidden sm:table-cell">
-                      {data && price > 0 ? formatUsdCompact(data.totalSupply * price) : q.isLoading ? "..." : "-"}
-                    </td>
-                    <td className="py-3 px-3 sm:px-6 font-mono hidden md:table-cell">
-                      {data ? amount(data.totalSupply) : q.isLoading ? "..." : "-"}
-                    </td>
-                    <td className="py-3 px-3 sm:px-6">
-                      <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
-                    </td>
-                  </tr>
-                  {isOpen && (
-                    <tr className="border-b border-crypto-border/50">
-                      <td colSpan={6} className="p-3 sm:p-6 bg-[var(--crypto-dark)]/60">
-                        <TokenDetail
-                          token={t}
-                          price={price}
-                          holders={data}
-                          holdersLoading={q.isLoading}
-                          pools={pools.filter((p) => same(p.token0Address, t.address) || same(p.token1Address, t.address))}
-                          tokenInfo={tokenInfo}
-                          priceUsd={priceUsd}
-                          onOpenPool={onOpenPool}
-                        />
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
+                    </div>
+                  </td>
+                  <td className="py-3 px-3 sm:px-6 font-mono">{price > 0 ? formatUsdCompact(price) : "-"}</td>
+                  <td className="py-3 px-3 sm:px-6 font-mono">
+                    {q.isLoading ? "..." : data ? data.holderCount.toLocaleString() : "-"}
+                  </td>
+                  <td className="py-3 px-3 sm:px-6 font-mono hidden sm:table-cell">
+                    {data && price > 0 ? formatUsdCompact(data.totalSupply * price) : q.isLoading ? "..." : "-"}
+                  </td>
+                  <td className="py-3 px-3 sm:px-6 font-mono hidden md:table-cell">
+                    {data ? amount(data.totalSupply) : q.isLoading ? "..." : "-"}
+                  </td>
+                  <td className="py-3 px-3 sm:px-6">
+                    <ChevronRight className="w-4 h-4 text-gray-400" />
+                  </td>
+                </tr>
               );
             })}
           </tbody>
@@ -146,6 +182,34 @@ export function OecTokenExplorer({ tokens, pools, priceUsd, tokenInfo, onOpenPoo
       <p className="text-center text-sm text-gray-500">
         Holders and supply read from Sepolia (refreshed every 2 minutes) • Prices from Eloqura pools
       </p>
+    </div>
+  );
+}
+
+function TokenPage(props: DetailProps & { onBack: () => void }) {
+  const { token, onBack } = props;
+  return (
+    <div className="space-y-4">
+      <Button variant="ghost" size="sm" onClick={onBack} className="text-gray-400 hover:text-white px-2 -ml-2">
+        <ArrowLeft className="w-4 h-4 mr-1" /> Back to OEC Tokens
+      </Button>
+      <div className="flex items-center gap-3">
+        <img src={token.logo} alt={token.symbol} className="w-10 h-10 rounded-full" />
+        <div className="min-w-0">
+          <h2 className="text-white text-xl font-semibold">
+            {token.name} <span className="text-gray-400 font-normal">{token.symbol}</span>
+          </h2>
+          <a
+            href={`https://sepolia.etherscan.io/token/${token.address}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-mono text-xs text-gray-500 hover:text-white inline-flex items-center gap-1"
+          >
+            {shortAddr(token.address)} <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      </div>
+      <TokenDetail {...props} />
     </div>
   );
 }
